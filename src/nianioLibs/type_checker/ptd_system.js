@@ -12,7 +12,21 @@ const ObjectAssignInPlace = (objA, objB) =>
 	Object.keys(objA).forEach(key => delete objA[key]) ??
 	Object.keys(objB).forEach(key => objA[key] = objB[key]);
 
-const ArrayAssignInPlace = (objA, arrB) => { while (objA.pop()); objA.push(...arrB); };
+const ArrayAssignInPlace = (objA, arrB) => { objA.length = 0; objA.push(...arrB); };
+
+// In NianioLang `ref_inf` is passed to check_assignment_info / cross_type by value: every recursive call
+// works on its own copy, so `level` is the depth of the current path (not the number of visited nodes)
+// and the refs collected in one branch are not visible in its siblings. Arrays stored in from/to are never
+// modified in place (add_ref_name stores copies), so a shallow copy of the hashes is enough.
+function copy_ref_inf(ref_inf) {
+	return { level: ref_inf.level, from: { ...ref_inf.from }, to: { ...ref_inf.to }, check: ref_inf.check, cast: ref_inf.cast };
+}
+
+// is_cycle_ref resolves type references in place (NL `ref` arguments) - in NianioLang it modifies the
+// caller's local copy only, so a reference shared with other types (e.g. a function return type) is copied first.
+function own_ref(type) {
+	return ov.is(type, 'tct_ref') ? ov.mk('tct_ref', ov.as(type, 'tct_ref')) : type;
+}
 
 function add_error(errors, msg) {
 	array.push(errors.errors[errors.module], {
@@ -183,7 +197,7 @@ function add_ref_name(/*ref*/ ref_from, /*ref*/ ref_hash, /*ref*/ ref_arr, level
 		/* TODO REF*/ ArrayAssignInPlace(ref_arr, hash.get_value(ref_hash, type_name));
 	}
 	array.push(/*ref*/ ref_arr, level);
-	hash.set_value(/*ref*/ ref_hash, type_name, ref_arr);
+	hash.set_value(/*ref*/ ref_hash, type_name, [...ref_arr]);
 	/* TODO REF*/ ObjectAssignInPlace(ref_from, get_ref_type(type_name, /*ref*/ ref_modules, /*ref*/ ref_errors));
 	return type_name;
 }
@@ -241,10 +255,13 @@ function cross_type_(a, b, ref_inf, /*ref*/ ref_modules, /*ref*/ ref_errors, kno
 	if ((ov.is(b, 'tct_im') || ov.is(a, 'tct_im'))) {
 		return ov.mk('tct_im');
 	}
+	ref_inf = copy_ref_inf(ref_inf);
+	a = own_ref(a);
+	b = own_ref(b);
 	if (is_cycle_ref(/*ref*/ a, /*ref*/ b, /*ref*/ ref_inf, true, false, /*ref*/ ref_modules, /*ref*/ ref_errors)) {
 		return a;
 	}
-	if (ref_inf.level == 300) {
+	if (ref_inf.level == 200) {
 		add_error(/*ref*/ ref_errors, 'cannnot assign these two types to one variable - types merge failed.');
 		return ov.mk('tct_im');
 	}
@@ -525,10 +542,13 @@ function check_assignment_info(to, from, ref_inf, type_src, /*ref*/ ref_modules,
 		}
 		return ov.mk('ok');
 	}
+	ref_inf = copy_ref_inf(ref_inf);
+	to = own_ref(to);
+	from = own_ref(from);
 	if (is_cycle_ref(/*ref*/ to, /*ref*/ from, /*ref*/ ref_inf, false, is_known(type_src), /*ref*/ ref_modules, /*ref*/ ref_errors)) {
 		return ov.mk('ok');
 	}
-	if (ref_inf.level == 300) {
+	if (ref_inf.level == 200) {
 		add_error(/*ref*/ ref_errors, 'can\'t assignment this two type');
 		return mk_err(to, from);
 	}
