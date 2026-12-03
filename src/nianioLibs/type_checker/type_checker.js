@@ -792,6 +792,8 @@ function check_rep(as_rep, modules, vars, errors, known_types) {
 
 function check_match(as_match, modules, vars, errors, known_types) {
 	let val_type = ptd_system.can_delete(check_val(as_match.val, modules, vars, errors, known_types), modules, errors);
+	// check_val leaves current_debug at the last checked sub-value - errors about the match argument point at the whole argument
+	errors.current_debug = as_match.val.debug;
 	let branches = as_match.branch_list;
 	let type_is_match = false;
 	let branch_var_types = {};
@@ -811,7 +813,7 @@ function check_match(as_match, modules, vars, errors, known_types) {
 			let variant_name = branch.variant.name;
 			if (!hash.has_key(variants, variant_name)) {
 				if (is_known(val_type)) {
-					add_error(errors, `variant definition \`:${variant_name}\' does not exist`);
+					add_error(errors, `variant definition \`:${variant_name}\' does not exist`, branch.debug);
 				}
 				continue;
 			}
@@ -835,6 +837,7 @@ function check_match(as_match, modules, vars, errors, known_types) {
 	let hash_b = {};
 	for (let i = 0; i < array.len(branches); i++) {
 		let branch = branches[i];
+		errors.current_debug = branch.debug;
 		let vars_case = DC(vars);
 		let variant_name = branch.variant.name;
 		if ((hash.has_key(hash_b, variant_name))) {
@@ -878,6 +881,8 @@ function check_match(as_match, modules, vars, errors, known_types) {
 			}
 		}
 		check_cmd(as_match.branch_list[i].cmd, modules, vars_case, errors, known_types);
+		// check_cmd leaves current_debug at the last command of the branch
+		errors.current_debug = branch.debug;
 		let match_branch_variant_value_2 = branch.variant.value;
 		if (ov.is(match_branch_variant_value_2, 'value')) {
 			let var_decl = ov.as(match_branch_variant_value_2, 'value');
