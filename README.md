@@ -81,6 +81,10 @@ With `nianiolang.debugMode` enabled:
 | `nianiolang.onSave.removeUnusedModules` | `false` | Remove unused `use` on save (only when the module has no errors) |
 | `nianiolang.onSave.addMissingModules` | `false` | Add missing `use` on save |
 | `nianiolang.onSave.fixModuleNames` | `false` | Fix incorrect module names on save |
+| `nianiolang.onSave.addMissingCases` | `true` | Add missing `case` of `match` on save (empty block, param `var val` / `ref val` for own variants); requires type checking |
+| `nianiolang.onSave.removeIncorrectCases` | `true` | Remove `case` of variants which do not exist in the type of the `match` argument on save; requires type checking. A `match` whose all cases are incorrect is not changed by any of the case fixes |
+| `nianiolang.onSave.addMissingParamInCases` | `true` | Add the missing param of `case` on save (`var val` / `ref val` for own variants); requires type checking |
+| `nianiolang.onSave.removeIncorrectParamInCases` | `true` | Remove the param of `case` of a variant without a value on save; requires type checking |
 | `nianiolang.onMethodHover.showDependencies` | `true` | Method hover shows its external dependencies |
 | `nianiolang.onMethodHover.showReferenceCount` | `false` | Method hover shows the number of references |
 | `nianiolang.onFieldHover.showReferenceCount` | `false` | Variable hover shows the number of references |

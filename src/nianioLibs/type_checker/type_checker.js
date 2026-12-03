@@ -794,6 +794,11 @@ function check_match(as_match, modules, vars, errors, known_types) {
 	let val_type = ptd_system.can_delete(check_val(as_match.val, modules, vars, errors, known_types), modules, errors);
 	// check_val leaves current_debug at the last checked sub-value - errors about the match argument point at the whole argument
 	errors.current_debug = as_match.val.debug;
+	// data of the quick fixes of the cases (see the onSave.*Cases settings): the param of a case is `ref` for own variants,
+	// its name is not used in the scope of the match
+	const is_own = tct.is_own_type(val_type.type, known_types);
+	let param_name = 'val';
+	for (let i = 2; hash.has_key(vars, param_name); i++) param_name = 'val' + i;
 	let branches = as_match.branch_list;
 	let type_is_match = false;
 	let branch_var_types = {};
@@ -813,7 +818,7 @@ function check_match(as_match, modules, vars, errors, known_types) {
 			let variant_name = branch.variant.name;
 			if (!hash.has_key(variants, variant_name)) {
 				if (is_known(val_type)) {
-					add_error(errors, `variant definition \`:${variant_name}\' does not exist`, branch.debug);
+					add_error(errors, `variant definition \`:${variant_name}\' does not exist`, branch.debug, { kind: 'remove_case', variant: variant_name });
 				}
 				continue;
 			}
@@ -827,7 +832,7 @@ function check_match(as_match, modules, vars, errors, known_types) {
 		}
 		for (const [name, type] of Object.entries(variants)) {
 			if (!hash.has_key(used_variants, name)) {
-				add_error(errors, 'unchecked match variants: ' + name);
+				add_error(errors, 'unchecked match variants: ' + name, null, { kind: 'add_case', variant: name, param: ov.is(type, 'with_param'), ref: is_own, name: param_name });
 			}
 		}
 		type_is_match = true;
@@ -854,7 +859,7 @@ function check_match(as_match, modules, vars, errors, known_types) {
 					continue;
 				}
 				if (!hash.has_key(branch_var_types, variant_name)) {
-					add_error(errors, 'variant `:' + variant_name + '\' should has no param');
+					add_error(errors, 'variant `:' + variant_name + '\' should has no param', null, { kind: 'remove_param', variant: variant_name });
 					continue;
 				}
 				branch_var_type = hash.get_value(branch_var_types, variant_name);
@@ -877,7 +882,7 @@ function check_match(as_match, modules, vars, errors, known_types) {
 			}
 		} else if (ov.is(match_branch_variant_value_1, 'none')) {
 			if (hash.has_key(branch_var_types, variant_name)) {
-				add_error(errors, 'variant `:' + variant_name + ' should has param');
+				add_error(errors, 'variant `:' + variant_name + ' should has param', null, { kind: 'add_param', variant: variant_name, ref: is_own, name: param_name });
 			}
 		}
 		check_cmd(as_match.branch_list[i].cmd, modules, vars_case, errors, known_types);
@@ -2303,14 +2308,17 @@ function get_function(fun_module, fun_name, modules) {
 	return modules.funs[module][get_fun_key(fun_name, fun_module)];
 }
 
-function add_error(errors, msg, debug = null) {
+// fix: data of a quick fix of the error (optional)
+function add_error(errors, msg, debug = null, fix = null) {
 	if (!(errors.module in errors.errors)) errors.errors[errors.module] = [];
-	array.push(errors.errors[errors.module], {
+	const err = {
 		message: msg,
 		module: errors.module,
 		type: ov.mk('error'),
 		debug: debug ?? errors.current_debug,
-	});
+	};
+	if (fix) err.fix = fix;
+	array.push(errors.errors[errors.module], err);
 }
 
 function add_warning(errors, msg) {

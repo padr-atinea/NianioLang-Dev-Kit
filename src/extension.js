@@ -956,12 +956,25 @@ async function onDidSaveTextDocument(document) {
 		const hasErrors = vscode.languages.getDiagnostics(document.uri).some(diag => diag.severity === vscode.DiagnosticSeverity.Error);
 		const cfg = vscode.workspace.getConfiguration('nianiolang');
 		let didChange = false;
-		if (cfg.get('onSave.removeUnusedModules') && !hasErrors) didChange ||= await removeUnusedModules(document);
-		if (cfg.get('onSave.addMissingModules')) didChange ||= await addMissingModules(document);
-		if (cfg.get('onSave.fixModuleNames')) didChange ||= await fixModuleNames(document);
+		// all fixes are run; after a change the document is parsed again - the next fix uses the diagnostics (positions) of the current text
+		const runFix = async (fix) => {
+			if (!await fix(document)) return;
+			didChange = true;
+			ensureParsed(document);
+		};
+		if (cfg.get('onSave.removeUnusedModules') && !hasErrors) await runFix(removeUnusedModules);
+		if (cfg.get('onSave.addMissingModules')) await runFix(addMissingModules);
+		if (cfg.get('onSave.fixModuleNames')) await runFix(fixModuleNames);
 		const onSavePrettyPrint = cfg.get('onSave.prettyPrint');
-		if (onSavePrettyPrint === 'Current module') didChange ||= await prettyPrintModule(document);
-		else if (onSavePrettyPrint === 'Current method') didChange ||= await prettyPrintMethod(document);
+		if (onSavePrettyPrint === 'Current module') await runFix(prettyPrintModule);
+		else if (onSavePrettyPrint === 'Current method') await runFix(prettyPrintMethod);
+		const caseFixes = {
+			add_case: cfg.get('onSave.addMissingCases'),
+			remove_case: cfg.get('onSave.removeIncorrectCases'),
+			add_param: cfg.get('onSave.addMissingParamInCases'),
+			remove_param: cfg.get('onSave.removeIncorrectParamInCases'),
+		};
+		if (Object.values(caseFixes).some(Boolean)) await runFix(doc => fixMatchCases(doc, caseFixes));
 		// if (didChange) await document.save();
 	} else if (!isNotNl(document, 'nianiolangGr', '.gr')) {
 		const cfg = vscode.workspace.getConfiguration('nianiolang');
@@ -1130,6 +1143,26 @@ async function fixModuleNames(document) {
 	}
 	await vscode.workspace.applyEdit(edit);
 	return edit.size > 0;
+}
+
+// Fixes the cases of `match` (onSave.*Cases settings). Needs the type checking results of the current text - waits for them
+// (the edits made on save before change the text). Nothing is done when the document is changed in the meantime.
+async function fixMatchCases(document, kinds) {
+	if (scheduler.checkTypesMode() === 'none') return false;
+	ensureParsed(document);
+	const version = document.version;
+	const moduleName = moduleManager.getModuleName(document.uri.fsPath);
+	if (!moduleManager.getModule(moduleName)) return false;
+	if (moduleManager.isTypesCheckOutdated(moduleName)) {
+		scheduler.requestTypeCheck([moduleName], 'save: match cases');
+		if (!await scheduler.waitForTypesChecked(moduleName)) return false;
+	}
+	if (document.isClosed || document.version !== version) return false;
+	const edits = moduleManager.getMatchCaseFixes(document, kinds);
+	if (!edits?.length) return false;
+	const edit = new vscode.WorkspaceEdit();
+	for (const e of edits) edit.replace(document.uri, new vscode.Range(document.positionAt(e.start), document.positionAt(e.end)), e.text);
+	return await vscode.workspace.applyEdit(edit);
 }
 
 async function refactorToJS(doc) {

@@ -377,6 +377,100 @@ function refactorToJS(moduleName) {
 	return js_printer.print_module_to_str(module.parsedModule, module.varPositions);
 }
 
+const debugKey = (debug) => `${debug.begin.line}|${debug.begin.position}|${debug.end.line}|${debug.end.position}`;
+const escapeRegExp = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+// all `match` commands ({ val, branch_list }) in the AST
+function findMatches(node, out = [], visited = new Set()) {
+	if (node === null || typeof node !== 'object' || visited.has(node)) return out;
+	visited.add(node);
+	if (Array.isArray(node.branch_list) && node.val) out.push(node);
+	for (const value of Object.values(node)) findMatches(value, out, visited);
+	return out;
+}
+
+// Edits fixing the cases of `match` reported by the type checker. kinds: which fixes are made
+// ({ add_case, remove_case, add_param, remove_param } - see the fix data of the errors in type_checker check_match).
+// Only when the type checking results are up to date with the text of the document (otherwise returns null).
+// Returns [{ start, end, text }] (offsets in the text of the document).
+function getMatchCaseFixes(document, kinds) {
+	if (!isParsed(document)) return null;
+	const moduleName = getModuleName(document.uri.fsPath);
+	const mod = moduleCache[moduleName];
+	if (!mod?.typesChecked) return null;
+	if (mod.parsedModule.errors.length > 0) return [];
+	const fixes = new Map(); // range of the error -> [fix]
+	for (const err of mod.typeResults.dynamicDiagnostics) {
+		if (!err.fix) continue;
+		const key = debugKey(err.debug);
+		if (!fixes.has(key)) fixes.set(key, []);
+		fixes.get(key).push(err.fix);
+	}
+	if (![...fixes.values()].flat().some(fix => kinds[fix.kind])) return [];
+	const text = moduleSources[moduleName].text;
+	const lineStarts = [0];
+	for (let i = text.indexOf('\n'); i >= 0; i = text.indexOf('\n', i + 1)) lineStarts.push(i + 1);
+	const offset = (place) => lineStarts[place.line - 1] + place.position - 1;
+	const eol = text.includes('\r\n') ? '\r\n' : '\n';
+	const param = (fix) => `(${fix.ref ? 'ref' : 'var'} ${fix.name})`;
+	const edits = [];
+	for (const match of mod.parsedModule.fun_def.flatMap(fun => findMatches(fun.cmd))) {
+		const branches = match.branch_list;
+		if (branches.length === 0) continue;
+		const matchEdits = [];
+		const branchFixes = branches.map(branch => fixes.get(debugKey(branch.debug)) ?? []);
+		const invalid = branchFixes.map(list => list.some(fix => fix.kind === 'remove_case'));
+		// all cases are of variants which do not exist - rather the match argument is wrong: the match is not changed
+		if (invalid.every(Boolean)) continue;
+		const removed = invalid.map(value => value && !!kinds.remove_case);
+		for (let i = 0; i < branches.length; i++) {
+			if (!removed[i]) continue;
+			let j = i;
+			while (j + 1 < branches.length && removed[j + 1]) j++;
+			// with the whitespace before the removed cases (or after them for the first case)
+			if (i > 0) matchEdits.push({ start: offset(branches[i - 1].cmd.debug.end), end: offset(branches[j].cmd.debug.end), text: '' });
+			else matchEdits.push({ start: offset(branches[0].debug.begin), end: offset(branches[j + 1].debug.begin), text: '' });
+			i = j;
+		}
+		// params: inside 'case :name(...)'
+		branches.forEach((branch, i) => {
+			if (removed[i]) return;
+			const start = offset(branch.debug.begin);
+			const head = new RegExp(`^case\\s*:\\s*${escapeRegExp(branch.variant.name)}`).exec(text.slice(start, offset(branch.debug.end)));
+			if (!head) return;
+			const at = start + head[0].length;
+			const paren = /^\s*\([^)]*\)/.exec(text.slice(at, offset(branch.debug.end)));
+			for (const fix of branchFixes[i].filter(fix => kinds[fix.kind])) {
+				if (fix.kind === 'remove_param' && paren) matchEdits.push({ start: at, end: at + paren[0].length, text: '' });
+				if (fix.kind === 'add_param' && !paren) matchEdits.push({ start: at, end: at, text: param(fix) });
+			}
+		});
+		// missing cases: after the last (not removed) case, with an empty block
+		const missing = (kinds.add_case ? fixes.get(debugKey(match.val.debug)) ?? [] : [])
+			.filter(fix => fix.kind === 'add_case' && /^\w+$/.test(fix.variant) && !branches.some(branch => branch.variant.name === fix.variant));
+		if (missing.length > 0) {
+			const at = offset(branches[removed.lastIndexOf(false)].cmd.debug.end);
+			const indent = /^[ \t]*/.exec(text.slice(text.lastIndexOf('\n', at - 1) + 1))[0];
+			const cases = missing.map(fix => ` case :${fix.variant}${fix.param ? param(fix) : ''} {${eol}${indent}}`).join('');
+			// the removed cases after it are replaced with the new ones
+			const tail = matchEdits.find(edit => edit.start === at && edit.text === '');
+			if (tail) tail.text = cases;
+			else matchEdits.push({ start: at, end: at, text: cases });
+		}
+		edits.push(...matchEdits);
+	}
+	// edits inside a removed case (e.g. of a nested match) are skipped
+	edits.sort((a, b) => a.start - b.start || a.end - b.end);
+	const out = [];
+	let lastEnd = -1;
+	for (const edit of edits) {
+		if (edit.start < lastEnd) continue;
+		out.push(edit);
+		lastEnd = Math.max(lastEnd, edit.end);
+	}
+	return out;
+}
+
 // Runs the checker steps cooperatively: between the checked functions calls job.shouldPause() / job.pause()
 // (lets other work run) and stops as soon as job.token.isCancelled is set. Returns the result or null when cancelled.
 async function runCheckSteps(steps, job) {
@@ -462,6 +556,7 @@ module.exports = {
 	prettyPrintModule,
 	prettyPrintMethod,
 	refactorToJS,
+	getMatchCaseFixes,
 	libModules,
 	knownTypes,
 	getDependentModules,

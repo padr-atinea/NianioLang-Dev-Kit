@@ -90,6 +90,7 @@ class AnalysisScheduler {
 		this.queue = new Map(); // module name -> seq (type checks waiting to start)
 		this.queuedAt = new Map(); // module name -> time (debug info)
 		this.started = new Map(); // module name -> TypeCheckJob
+		this.typeWaiters = new Set(); // { moduleName, resolve, timer } - see waitForTypesChecked
 		this.seq = 0;
 		this.sliceStart = 0;
 		this.onModuleParsed = () => { };
@@ -105,7 +106,25 @@ class AnalysisScheduler {
 		this.pendingParses.clear();
 		this.queue.clear();
 		this.started.forEach(job => job.token.cancel());
+		this.typeWaiters.forEach(waiter => this.resolveWaiter(waiter, false));
 		this.statusBarItem.dispose();
+	}
+
+	// Resolves true when the types of the module are checked for its current input (false after the timeout).
+	// Does not request the check.
+	waitForTypesChecked(moduleName, timeoutMs = 15000) {
+		if (!moduleManager.isTypesCheckOutdated(moduleName)) return Promise.resolve(true);
+		return new Promise(resolve => {
+			const waiter = { moduleName, resolve, timer: null };
+			waiter.timer = setTimeout(() => this.resolveWaiter(waiter, false), timeoutMs);
+			this.typeWaiters.add(waiter);
+		});
+	}
+
+	resolveWaiter(waiter, result) {
+		clearTimeout(waiter.timer);
+		this.typeWaiters.delete(waiter);
+		waiter.resolve(result);
 	}
 
 	checkTypesMode() {
@@ -355,6 +374,9 @@ class AnalysisScheduler {
 			if (stored && !job.token.isCancelled) {
 				diagnosticsManager.publishModuleDiagnostics(job.moduleName);
 				this.onTypesChecked(job.moduleName);
+				if (!moduleManager.isTypesCheckOutdated(job.moduleName)) {
+					this.typeWaiters.forEach(waiter => { if (waiter.moduleName === job.moduleName) this.resolveWaiter(waiter, true); });
+				}
 			}
 			this.startJobs();
 			this.resumeRunningJob();
