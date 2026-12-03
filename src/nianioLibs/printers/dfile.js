@@ -6,19 +6,19 @@ const ptd = require('../base/ptd');
 const string_utils = require('../base/string_utils');
 
 function ssave(obj) {
-	let state = { str: '', objects: {} };
+	let state = { str: '', objects: new Set() };
 	sprint(state, obj, 0, false);
 	return state.str;
 }
 
 function debug(obj) {
-	let state = { str: '', objects: {} };
+	let state = { str: '', objects: new Set() };
 	sprint(state, obj, 0, true);
 	return state.str;
 }
 
 // function ssave_net_format(obj) {
-// 	let state = { str: '', objects: {} };
+// 	let state = { str: '', objects: new Set() };
 // 	print_net_format(state, obj);
 // 	return state.str;
 // }
@@ -404,11 +404,11 @@ function sprint_hash(state, obj, indent, is_debug) {
 }
 
 function handle_debug(state, obj) {
-	if ((hash.is_hash(obj) || array.is_array(obj)) && hash.has_key(state.objects, obj)) {
+	if ((hash.is_hash(obj) || array.is_array(obj)) && state.objects.has(obj)) {
 		sp(state, obj);
 		return true;
 	} else {
-		hash.set_value(state.objects, obj, true);
+		state.objects.add(obj);
 		return false;
 	}
 }

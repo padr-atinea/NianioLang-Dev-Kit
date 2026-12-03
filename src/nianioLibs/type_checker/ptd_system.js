@@ -830,6 +830,7 @@ function add_create(type_name, /*ref*/ ref_modules, /*ref*/ ref_errors) {
 }
 
 function can_delete(from, /*ref*/ ref_modules, /*ref*/ ref_errors) {
+	from = { ...from }; // NL: `from` is passed by value
 	while (ov.is(from.type, 'tct_ref')) {
 		let type_name = ov.as(from.type, 'tct_ref');
 		if (is_known(from.src)) {
@@ -841,6 +842,7 @@ function can_delete(from, /*ref*/ ref_modules, /*ref*/ ref_errors) {
 }
 
 function can_create(from, /*ref*/ ref_modules, /*ref*/ ref_errors) {
+	from = { ...from }; // NL: `from` is passed by value
 	while (ov.is(from.type, 'tct_ref')) {
 		let type_name = ov.as(from.type, 'tct_ref');
 		if (is_known(from.src)) {

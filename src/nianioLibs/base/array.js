@@ -2,7 +2,7 @@ module.exports = {
 	subarray(a, start, len) { return a.slice(start, start + len); },
 	reverse(a) { a.reverse(); },
 	remove(a, index) { a.splice(index, 1); }, 
-	insert(a, index, el) { a = [...a.slice(0, index), el, ...a.slice(index)]; },
+	insert(a, index, el) { a.splice(index, 0, el); },
 	push(a, el) { a.push(el); },
 	sort(a) { a.sort() },
 	add(a, el) { return [...a, el]; }, 

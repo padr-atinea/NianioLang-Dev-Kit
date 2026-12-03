@@ -1620,14 +1620,14 @@ function mk_new_type_lval(var_tab, rtype, ltype, empty_type, modules, errors, kn
 			return ltype.type;
 		} else {
 			ptd_system.check_assignment(tct.tct_im(), rtype, modules, errors);
-			ptd_system.can_create(ltype, modules, errors);
+			ltype = ptd_system.can_create(ltype, modules, errors);
 			if (ptd_system.is_equal(ltype.type, empty_type)) {
 				return rtype.type;
 			}
 			return ptd_system.cross_type(ltype.type, rtype.type, modules, errors, known_types);
 		}
 	} else {
-		ptd_system.can_create(ltype, modules, errors);
+		ltype = ptd_system.can_create(ltype, modules, errors);
 		let match_var_tab_0_0 = var_tab[0];
 		if (ov.is(match_var_tab_0_0, 'var')) {
 			let name = ov.as(match_var_tab_0_0, 'var');
@@ -1649,7 +1649,7 @@ function mk_new_type_lval(var_tab, rtype, ltype, empty_type, modules, errors, kn
 			if (!(ov.is(ltype.type, 'tct_rec'))) {
 				return tct.tct_im();
 			}
-			let tt = ov.as(ltype.type, 'tct_rec');
+			let tt = { ...ov.as(ltype.type, 'tct_rec') }; // NL: local copy
 			if (hash.has_key(tt, name)) {
 				ltype.type = hash.get_value(tt, name);
 				hash.set_value(tt, name, mk_new_type_lval(var_tab, rtype, ltype, empty_type, modules, errors,
@@ -1667,7 +1667,7 @@ function mk_new_type_lval(var_tab, rtype, ltype, empty_type, modules, errors, kn
 			if (!(ov.is(ltype.type, 'tct_var'))) {
 				return tct.tct_im();
 			}
-			let variant = ov.as(ltype.type, 'tct_var');
+			let variant = { ...ov.as(ltype.type, 'tct_var') }; // NL: local copy
 			if (hash.has_key(variant, label)) {
 				ltype.type = ov.as((ov.as(ltype.type, 'tct_var'))[label], 'with_param');
 				hash.set_value(variant, label, mk_new_type_lval(var_tab, rtype, ltype, empty_type, modules, errors,

@@ -9,6 +9,6 @@ module.exports = {
 	keys(h) { return Object.keys(h); },
 	values(h) { return Object.values(h); },
 	merge(h1, h2) { return { ...h1, ...h2 } },
-	add_all(h1, h2) { h1 = { ...h1, ...h2 } },
-	is_hash(x) { typeof x === 'object' && !Array.isArray(x) && x !== null && !ov.is_variant(x) }
+	add_all(h1, h2) { Object.assign(h1, h2); },
+	is_hash(x) { return typeof x === 'object' && !Array.isArray(x) && x !== null && !ov.is_variant(x) }
 }
