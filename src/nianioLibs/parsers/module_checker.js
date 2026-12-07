@@ -81,7 +81,7 @@ function set_used_function(fun_key, func, func_used) {
 }
 
 function check_module(module, check_public_fun, functions) {
-	const errors = {errors: [], warnings: [], current_line: -1, module: module.name};
+	const errors = {errors: [], warnings: [], current_line: -1, module: module.module_name};
 	const called = {func: {}, module: {}};
 	const state = {
 		return: {was: false, arg: ov.mk('none')},
@@ -95,7 +95,7 @@ function check_module(module, check_public_fun, functions) {
 	const func = {};
 	const func_used = {};
 	for (const fun_def of module.fun_def) {
-		const fun_key = get_fun_key(ov.is(fun_def.access, 'pub') ? module.name : '', fun_def.name, module.name);
+		const fun_key = get_fun_key(ov.is(fun_def.access, 'pub') ? module.module_name : '', fun_def.name, module.module_name);
 		state.errors.current_line = fun_def.line; 
 		state.errors.current_debug = { begin: { line: fun_def.line, position: 4 }, end: { line: fun_def.line, position: 4 + fun_key.length } };
 		state.vars = {};
@@ -142,11 +142,12 @@ function check_module(module, check_public_fun, functions) {
 		}
 		for (const fun_def of module.fun_def) {
 			if (ov.is(fun_def.access, 'pub')) continue;
-			const fun_key = get_fun_key('', fun_def.name, module.name);
+			const fun_key = get_fun_key('', fun_def.name, module.module_name);
 			if (Object.keys(func_used).includes(fun_key)) continue;
 			state.errors.current_line = fun_def.line;
-			state.errors.current_debug = { begin: { line: fun_def.line, position: 4 }, end: { line: fun_def.line, position: 4 + fun_key.length } };
-			add_warning(state.errors, `unused function: ${module.name}_priv::${fun_def.name}`, fun_def.cmd.debug);
+			// range of the function name: 'def <name>' (positions are 1-based)
+			const name_debug = { begin: { line: fun_def.line, position: 5 }, end: { line: fun_def.line, position: 5 + fun_def.name.length } };
+			add_warning(state.errors, `unused function: ${module.module_name}_priv::${fun_def.name}`, name_debug);
 		}
 	}
 	return state.errors;

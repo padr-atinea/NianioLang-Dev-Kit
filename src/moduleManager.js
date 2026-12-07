@@ -122,7 +122,7 @@ function updateModule(document, init = false) {
 
 		updateUsingsBackCache(thisModuleName);
 
-		const errors = module_checker.check_module(libModules[thisModuleName], true, {});
+		const errors = module_checker.check_module(libModules[thisModuleName], false, {});
 
 		try {
 			defFunCache[thisModuleName] = type_checker.prepare_module_def_fun(thisModuleName, libModules[thisModuleName]);
